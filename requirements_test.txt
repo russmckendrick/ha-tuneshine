@@ -1,1 +1,3 @@
-pytest-homeassistant-custom-component
+pytest-homeassistant-custom-component==0.13.375
+# Match the Bluetooth fixture used by the harness's Core 2026.10.4.
+habluetooth==7.1.2
