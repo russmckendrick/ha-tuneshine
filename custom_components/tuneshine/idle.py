@@ -15,6 +15,7 @@ import logging
 import random
 import time
 from collections.abc import Callable, Hashable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
@@ -206,6 +207,8 @@ class IdleScreenManager:
         self._unsub_coordinator = self._unsub_condition = self._unsub_recheck = None
         if self._task:
             self._task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._task
             self._task = None
         if self._ours_on_device or self._alert_until is not None:
             await self._restore_device_idle()

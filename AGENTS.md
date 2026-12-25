@@ -19,7 +19,7 @@ CI (`.github/workflows/validate.yml`) runs hassfest, the HACS action and the tes
 
 ## How it works
 
-- The device has a local HTTP API (`http://<ip>/openapi.json`). The integration polls `GET /state` every 5 seconds and pushes frames with a multipart `POST /image` (a 64×64 WebP plus JSON metadata).
+- The device has a local HTTP API (`http://<ip>/openapi.json`). The integration polls `GET /state` every 15 seconds when healthy (30/60/120 seconds after failures, subject to rate limits) and pushes frames with a multipart `POST /image` (a 64×64 WebP plus JSON metadata).
 - Idle pages go up with `{"idle": true, "overridable": true}`. The cloud's now-playing art overrides them, and the device restores the local image by itself once playback goes idle.
 - Alerts (`show_text` and `show_image`) go up with `idle: false`, so they show over the album art.
 - `DELETE /image {"preserveImage": false}` hands the screen back to the stock idle image.

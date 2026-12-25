@@ -8,6 +8,11 @@ A custom integration that puts Home Assistant on your [Tuneshine](https://tunesh
 
 ## How it works
 
+Home Assistant polls the device every 15 seconds. Failed polls stretch the interval to 30, 60,
+then 120 seconds until a valid response restores normal polling. The first two misses
+retain cached state; the third marks entities unavailable. HTTP 429 delays are bounded
+to 60 seconds–24 hours. Initial setup retries are managed by Home Assistant.
+
 The Tuneshine's local API lets you set a local idle image marked as *overridable*. Now-playing artwork from the Tuneshine cloud replaces it, and once playback goes idle the device puts it back by itself. This integration renders 64×64 frames with Pillow inside Home Assistant and pushes them over your LAN. It doesn't need a cloud account, and the device never has to reach Home Assistant.
 
 - Pages rotate on a timer. The clock also refreshes on the minute.

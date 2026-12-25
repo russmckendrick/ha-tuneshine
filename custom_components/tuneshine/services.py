@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ipaddress
 from functools import partial
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 import aiohttp
 import voluptuous as vol
@@ -89,6 +91,24 @@ def _targets(hass: HomeAssistant, call: ServiceCall) -> list[IdleScreenManager]:
     return [entry.runtime_data.idle for entry in entries]
 
 
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+
+
+def _check_url_host(url: str) -> None:
+    """Refuse link-local or unspecified IP-literal hosts (e.g. cloud metadata)."""
+    host = urlparse(url).hostname
+    if not host:
+        raise HomeAssistantError(f"Could not fetch {url}: missing host")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return  # A DNS name, not an IP literal; nothing to check here.
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    if address.is_link_local or address.is_unspecified:
+        raise HomeAssistantError(f"Refusing to fetch {url}: link-local address")
+
+
 async def _fetch_image(hass: HomeAssistant, call: ServiceCall) -> tuple[bytes, str]:
     if camera := call.data.get(ATTR_CAMERA_ENTITY):
         from homeassistant.components.camera import async_get_image
@@ -98,12 +118,31 @@ async def _fetch_image(hass: HomeAssistant, call: ServiceCall) -> tuple[bytes, s
         return image.content, state.name if state else camera
 
     url = call.data[ATTR_URL]
+    _check_url_host(url)
     try:
         async with async_get_clientsession(hass).get(
-            url, timeout=aiohttp.ClientTimeout(total=10)
+            url, timeout=aiohttp.ClientTimeout(total=10), allow_redirects=False
         ) as response:
+            if 300 <= response.status < 400:
+                raise HomeAssistantError(
+                    f"Could not fetch {url}: HTTP {response.status} (redirects are not followed)"
+                )
             response.raise_for_status()
-            return await response.read(), "Image"
+            raw_type = response.headers.get("Content-Type")
+            if raw_type and not raw_type.lower().startswith("image/"):
+                raise HomeAssistantError(
+                    f"Could not fetch {url}: unexpected content type {raw_type}"
+                )
+            chunks: list[bytes] = []
+            size = 0
+            async for chunk in response.content.iter_chunked(64 * 1024):
+                size += len(chunk)
+                if size > MAX_IMAGE_BYTES:
+                    raise HomeAssistantError(
+                        f"Could not fetch {url}: response exceeds {MAX_IMAGE_BYTES} bytes"
+                    )
+                chunks.append(chunk)
+            return b"".join(chunks), "Image"
     except (TimeoutError, aiohttp.ClientError) as err:
         raise HomeAssistantError(f"Could not fetch {url}: {err}") from err
 

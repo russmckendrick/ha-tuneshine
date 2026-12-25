@@ -37,10 +37,6 @@ class IdleScreenSwitch(TuneshineEntity, SwitchEntity, RestoreEntity):
         await self._idle.async_set_enabled(last is None or last.state != STATE_OFF)
 
     @property
-    def available(self) -> bool:
-        return True
-
-    @property
     def is_on(self) -> bool:
         return self._idle.enabled
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import aiohttp
@@ -12,6 +14,20 @@ from .const import REQUEST_TIMEOUT, UPLOAD_TIMEOUT
 
 class TuneshineError(Exception):
     """Base error talking to a Tuneshine."""
+
+    retry_after: int | None = None
+
+
+def _retry_delay(value: str) -> int:
+    """Accept delay seconds or an HTTP date; bound bad device clocks."""
+    try:
+        if value.isascii() and value.isdecimal():
+            seconds = int(value)
+        else:
+            seconds = int((parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds()) + 1
+    except (TypeError, ValueError, OverflowError):
+        return 60
+    return max(60, min(seconds, 86400))
 
 
 class TuneshineConnectionError(TuneshineError):
@@ -41,9 +57,10 @@ class TuneshineClient:
             ) as response:
                 body = await response.read()
                 if response.status >= 400:
-                    raise TuneshineError(
-                        f"{method} {path} returned {response.status}: {body[:200]!r}"
-                    )
+                    error = TuneshineError(f"{method} {path} returned {response.status}")
+                    if response.status == 429:
+                        error.retry_after = _retry_delay(response.headers.get("Retry-After", ""))
+                    raise error
         except (TimeoutError, aiohttp.ClientError) as err:
             raise TuneshineConnectionError(f"{method} {path} failed: {err}") from err
         if not body:
@@ -55,7 +72,20 @@ class TuneshineClient:
 
     async def get_state(self) -> dict[str, Any]:
         """Return the device state."""
-        return await self._request("GET", "/state")
+        state = await self._request("GET", "/state")
+        if (
+            not isinstance(state, dict)
+            or not isinstance(state.get("hardwareId"), str)
+            or not state["hardwareId"].strip()
+            or not isinstance(state.get("config", {}), dict)
+            or not isinstance(state.get("config", {}).get("brightness", {}), dict)
+            or any(
+                state.get(key) is not None and not isinstance(state[key], dict)
+                for key in ("remoteMetadata", "localMetadata")
+            )
+        ):
+            raise TuneshineError("Invalid Tuneshine state")
+        return state
 
     async def post_image(self, image: bytes, metadata: dict[str, Any]) -> None:
         """Upload a 64x64 WebP with metadata."""

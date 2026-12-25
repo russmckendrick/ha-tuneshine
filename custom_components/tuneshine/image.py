@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlparse
+
 from homeassistant.components.image import ImageEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -32,7 +34,14 @@ class ArtworkImage(TuneshineEntity, ImageEntity):
     def _current_url(self) -> str | None:
         if not self.coordinator.is_playing:
             return None
-        return (self.coordinator.remote or {}).get("imageUrl")
+        url = (self.coordinator.remote or {}).get("imageUrl")
+        if not isinstance(url, str):
+            return None
+        # The URL comes from the Tuneshine cloud; only hand http(s) URLs to
+        # the frontend, never other schemes.
+        if urlparse(url).scheme not in ("http", "https"):
+            return None
+        return url
 
     @callback
     def _handle_coordinator_update(self) -> None:
