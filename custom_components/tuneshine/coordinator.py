@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -20,7 +21,7 @@ _FAILURES_BEFORE_UNAVAILABLE = 3
 
 
 class TuneshineCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Fetch /state every few seconds."""
+    """Slow scheduled state probes during outages, without retrying writes."""
 
     config_entry: ConfigEntry
 
@@ -41,10 +42,16 @@ class TuneshineCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             state = await self.client.get_state()
         except TuneshineError as err:
             self._failures += 1
+            delay = SCAN_INTERVAL * 2 ** min(self._failures, 3)
+            if err.retry_after is not None:
+                delay = max(delay, timedelta(seconds=err.retry_after))
+            self.update_interval = delay
+            _LOGGER.debug("State poll failure %d; next interval %s", self._failures, delay)
             if self.data is not None and self._failures < _FAILURES_BEFORE_UNAVAILABLE:
                 return self.data
             raise UpdateFailed(f"Error talking to Tuneshine: {err}") from err
         self._failures = 0
+        self.update_interval = SCAN_INTERVAL
         return state
 
     @property

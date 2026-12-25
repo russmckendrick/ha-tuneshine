@@ -8,7 +8,7 @@ from typing import Final
 DOMAIN: Final = "tuneshine"
 MANUFACTURER: Final = "Tuneshine"
 
-SCAN_INTERVAL: Final = timedelta(seconds=5)
+SCAN_INTERVAL: Final = timedelta(seconds=15)
 REQUEST_TIMEOUT: Final = 10
 # Animated WebPs of ~100 kB can take the device over 10 s to accept.
 UPLOAD_TIMEOUT: Final = 30
